@@ -1,22 +1,23 @@
 package model;
 
+import java.util.List;
+
 /**
- * A character met in a room.
- * A friendly character can give one item. A hostile one blocks a guarded exit
- * until the player uses the right item.
+ * A character met in a room. Talking returns the next line of dialogue.
+ * A character may offer one item, once.
  */
 public class Personnage {
     private final String name;
-    private final String description;
-    private final boolean hostile;
+    private String description;
+    private final List<String> dialogue;
     private final Item gift;
     private boolean giftGiven;
-    private boolean pacified;
+    private int spoken;
 
-    public Personnage(String name, String description, boolean hostile, Item gift) {
+    public Personnage(String name, String description, List<String> dialogue, Item gift) {
         this.name = name;
         this.description = description;
-        this.hostile = hostile;
+        this.dialogue = List.copyOf(dialogue);
         this.gift = gift;
     }
 
@@ -25,25 +26,25 @@ public class Personnage {
     }
 
     public String getDescription() {
-        if (hostile && pacified) {
-            return "Le garde s'est écarté et vous laisse passer.";
-        }
-        if (!hostile && giftGiven) {
-            return "L'ermite n'a plus rien à vous offrir.";
-        }
         return description;
     }
 
-    public boolean isHostile() {
-        return hostile;
+    public void stepAside() {
+        description = "Le gardien s'est écarté et ne bloque plus la porte.";
     }
 
-    public boolean isBlocking() {
-        return hostile && !pacified;
-    }
-
-    public void pacify() {
-        pacified = true;
+    /**
+     * @return the next line, then the last line if the dialogue is exhausted
+     */
+    public String talk() {
+        if (dialogue.isEmpty()) {
+            return name + " ne dit rien.";
+        }
+        String line = dialogue.get(Math.min(spoken, dialogue.size() - 1));
+        if (spoken < dialogue.size() - 1) {
+            spoken++;
+        }
+        return line;
     }
 
     /**

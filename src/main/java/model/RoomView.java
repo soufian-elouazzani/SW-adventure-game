@@ -10,6 +10,7 @@ public class RoomView {
     private final String roomName;
     private final String description;
     private final String imagePath;
+    private final boolean blinded;
     private final List<String> exits;
     private final List<String> items;
     private final String characterName;
@@ -18,18 +19,23 @@ public class RoomView {
     private final List<String> inventory;
     private final int carriedWeight;
     private final int maxWeight;
+    private final int lives;
+    private final String challengeQuestion;
+    private final List<String> challengeChoices;
     private final boolean finished;
     private final boolean won;
 
-    public RoomView(String roomName, String description, String imagePath,
+    public RoomView(String roomName, String description, String imagePath, boolean blinded,
                     List<String> exits, List<String> items,
                     String characterName, String characterDescription,
                     String message, List<String> inventory,
-                    int carriedWeight, int maxWeight,
+                    int carriedWeight, int maxWeight, int lives,
+                    String challengeQuestion, List<String> challengeChoices,
                     boolean finished, boolean won) {
         this.roomName = roomName;
         this.description = description;
         this.imagePath = imagePath;
+        this.blinded = blinded;
         this.exits = List.copyOf(exits);
         this.items = List.copyOf(items);
         this.characterName = characterName;
@@ -38,6 +44,9 @@ public class RoomView {
         this.inventory = List.copyOf(inventory);
         this.carriedWeight = carriedWeight;
         this.maxWeight = maxWeight;
+        this.lives = lives;
+        this.challengeQuestion = challengeQuestion;
+        this.challengeChoices = List.copyOf(challengeChoices);
         this.finished = finished;
         this.won = won;
     }
@@ -52,6 +61,10 @@ public class RoomView {
 
     public String getImagePath() {
         return imagePath;
+    }
+
+    public boolean isBlinded() {
+        return blinded;
     }
 
     public List<String> getExits() {
@@ -84,6 +97,18 @@ public class RoomView {
 
     public int getMaxWeight() {
         return maxWeight;
+    }
+
+    public int getLives() {
+        return lives;
+    }
+
+    public String getChallengeQuestion() {
+        return challengeQuestion;
+    }
+
+    public List<String> getChallengeChoices() {
+        return challengeChoices;
     }
 
     public boolean isFinished() {

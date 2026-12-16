@@ -4,13 +4,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The character controlled by the user: current room and bag.
+ * The raider controlled by the user: current room, bag and lives.
  */
 public class Player {
+    public static final int MAX_ITEMS = 5;
     public static final int MAX_WEIGHT = 5;
+    public static final int STARTING_LIVES = 3;
 
     private Room currentRoom;
     private final List<Item> inventory = new ArrayList<>();
+    private int lives = STARTING_LIVES;
 
     public Player(Room startingRoom) {
         this.currentRoom = startingRoom;
@@ -24,6 +27,16 @@ public class Player {
         this.currentRoom = room;
     }
 
+    public int getLives() {
+        return lives;
+    }
+
+    public void loseLife() {
+        if (lives > 0) {
+            lives--;
+        }
+    }
+
     public boolean hasItem(String name) {
         return findItem(name) != null;
     }
@@ -32,8 +45,23 @@ public class Player {
         return getCarriedWeight() + item.getWeight() <= MAX_WEIGHT;
     }
 
-    public void addItem(Item item) {
+    /**
+     * @return false when the bag is full or the item is too heavy
+     */
+    public boolean addItem(Item item) {
+        if (item == null || inventory.size() >= MAX_ITEMS || !canCarry(item)) {
+            return false;
+        }
         inventory.add(item);
+        return true;
+    }
+
+    public Item removeItem(String name) {
+        Item item = findItem(name);
+        if (item != null) {
+            inventory.remove(item);
+        }
+        return item;
     }
 
     public int getCarriedWeight() {

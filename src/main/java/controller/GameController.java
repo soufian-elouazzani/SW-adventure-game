@@ -16,11 +16,17 @@ public class GameController {
     }
 
     public void start() {
+        game.start();
         view.show(game.look());
     }
 
     public void onGo(String direction) {
         game.go(direction);
+        view.show(game.look());
+    }
+
+    public void onChallenge(String response) {
+        game.challenge(response);
         view.show(game.look());
     }
 
