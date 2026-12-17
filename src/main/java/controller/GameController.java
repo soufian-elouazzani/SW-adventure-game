@@ -16,12 +16,20 @@ public class GameController {
     }
 
     public void start() {
-        view.show(game.look());
+        view.showWelcome();
     }
 
     public void onGo(String direction) {
         game.go(direction);
         view.show(game.look());
+    }
+    public void onStartGame() {
+        view.stopMusic();
+        view.show(game.look());
+    }
+
+    public void onToggleMusic() {
+        view.toggleMusic();
     }
 
     public void onTake(String itemName) {
