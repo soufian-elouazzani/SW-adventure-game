@@ -11,26 +11,36 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GameTest {
 
     @Test
-    void gameStartsAtTheEntrance() {
+    void gameStartsAtTheEntranceWithThreeLives() {
         RoomView view = new Game().look();
 
         assertEquals("Entrée", view.getRoomName());
         assertEquals(List.of("nord"), view.getExits());
         assertEquals("images/entree.png", view.getImagePath());
+        assertEquals(3, view.getLives());
+        assertTrue(view.getInventory().isEmpty());
+        assertTrue(view.getItems().contains("torche"));
         assertFalse(view.isFinished());
+        assertFalse(view.isWon());
+        assertEquals(5, new Game().getRooms().size());
     }
 
     @Test
-    void directionChangesTheRoom() {
+    void directionChangesTheRoomAndTheKeyCanBeTaken() {
         Game game = new Game();
-
+        game.take("torche");
         game.go("nord");
 
         RoomView view = game.look();
         assertEquals("Grand hall", view.getRoomName());
         assertEquals("images/hall.png", view.getImagePath());
-        assertTrue(view.getExits().contains("est"));
         assertTrue(view.getItems().contains("clé rouillée"));
+
+        game.take("clé rouillée");
+        view = game.look();
+        assertTrue(view.getInventory().contains("clé rouillée"));
+        assertFalse(view.getItems().contains("clé rouillée"));
+        assertEquals(2, view.getCarriedWeight());
     }
 
     @Test
@@ -44,115 +54,267 @@ class GameTest {
     }
 
     @Test
-    void playerCanTakeTheKeyAndSeeItInTheBag() {
-        Game game = reachHall();
+    void archaeologistGivesTheSwordAndAHintOnce() {
+        Game game = reachErmitage();
 
-        game.take("clé rouillée");
+        game.talk();
 
-        RoomView view = game.look();
-        assertEquals(List.of("clé rouillée"), view.getInventory());
-        assertTrue(view.getItems().isEmpty());
-        assertEquals(1, view.getCarriedWeight());
+        assertTrue(game.look().getInventory().contains("épée"));
+        assertTrue(game.look().getMessage().toLowerCase().contains("soleil"));
+        int size = game.look().getInventory().size();
+
+        game.talk();
+
+        assertEquals(size, game.look().getInventory().size());
+        assertFalse(game.look().getMessage().contains("donne"));
     }
 
     @Test
-    void hermitGivesTheSwordOnce() {
+    void pitStaysShutUntilTheRopeIsUsed() {
         Game game = reachHall();
         game.go("ouest");
+        game.take("corde");
+        game.go("est");
 
-        game.talk();
-        game.talk();
+        game.go("est");
 
-        assertEquals(List.of("épée"), game.look().getInventory());
-        assertTrue(game.look().getMessage().contains("plus rien"));
+        assertEquals("Grand hall", game.look().getRoomName());
+        assertTrue(game.look().getMessage().contains("fosse"));
+        assertEquals(3, game.look().getLives());
+
+        game.use("corde");
+        game.go("est");
+        assertEquals("Couloir", game.look().getRoomName());
     }
 
     @Test
-    void lockedDoorStaysShutUntilTheKeyIsUsed() {
-        Game game = reachCorridorWithSword();
+    void darkCorridorWithoutATorchDoesNotCostALife() {
+        Game game = reachCorridor(false, true, false);
 
         game.go("est");
+
+        assertEquals("Couloir", game.look().getRoomName());
+        assertEquals(3, game.look().getLives());
+        assertTrue(game.look().isBlinded());
+        assertTrue(game.look().getMessage().toLowerCase().contains("torche"));
+
+        game.lookAround();
+        assertTrue(game.look().getMessage().toLowerCase().contains("torche"));
+        assertEquals(3, game.look().getLives());
+    }
+
+    @Test
+    void guardStrikeCostsOneLifeAndThreeStrikesLose() {
+        Game game = reachCorridor(true, false, false);
+        assertFalse(game.look().isBlinded());
+
+        game.go("est");
+        assertEquals(2, game.look().getLives());
+        assertFalse(game.isFinished());
+
+        game.go("est");
+        game.go("est");
+
+        assertTrue(game.isFinished());
+        assertFalse(game.isWon());
+        assertEquals(0, game.look().getLives());
+        assertEquals("Couloir", game.look().getRoomName());
+    }
+
+    @Test
+    void swordInTheBagAsksToBeUsed() {
+        Game game = reachCorridor(true, true, false);
+
+        assertEquals("Gardien momifié", game.look().getCharacterName());
+        game.go("est");
+
+        assertEquals(3, game.look().getLives());
         assertEquals("Couloir", game.look().getRoomName());
         assertTrue(game.look().getMessage().contains("épée"));
+    }
 
-        game.use("épée");
-        game.go("est");
+    @Test
+    void wrongAnswerCostsALifeAndTheRightAnswerWins() {
+        Game game = openChallenge(false);
+
+        game.challenge("La lune");
+        assertEquals(2, game.look().getLives());
         assertEquals("Couloir", game.look().getRoomName());
-        assertTrue(game.look().getMessage().contains("verrouillée"));
+        assertFalse(game.look().getChallengeChoices().isEmpty());
+
+        game.challenge("Le soleil");
+
+        RoomView view = game.look();
+        assertTrue(view.isFinished());
+        assertTrue(view.isWon());
+        assertEquals("Salle du trésor", view.getRoomName());
+        assertTrue(view.getMessage().contains("gagné"));
+        assertTrue(view.getItems().contains("trésor"));
+        assertTrue(view.getChallengeChoices().isEmpty());
+
+        game.take("trésor");
+        assertTrue(game.look().getItems().contains("trésor"));
+        assertFalse(game.look().getInventory().contains("trésor"));
+    }
+
+    @Test
+    void threeWrongAnswersLoseTheGame() {
+        Game game = openChallenge(false);
+
+        game.challenge("La lune");
+        game.challenge("La torche");
+        game.challenge("La lune");
+
+        assertTrue(game.isFinished());
+        assertFalse(game.isWon());
+        assertEquals(0, game.look().getLives());
+        assertEquals("Couloir", game.look().getRoomName());
+    }
+
+    @Test
+    void amuletAbsorbsOneWrongAnswer() {
+        Game game = openChallenge(true);
+
+        game.challenge("La lune");
+
+        assertEquals(3, game.look().getLives());
+        assertFalse(game.look().getInventory().contains("amulette"));
+        assertTrue(game.look().getMessage().toLowerCase().contains("amulette"));
+
+        game.challenge("La lune");
+        assertEquals(2, game.look().getLives());
+        assertFalse(game.isFinished());
+    }
+
+    @Test
+    void keyOpensTheDoorWithoutTheRiddle() {
+        Game game = openChallenge(false);
 
         game.use("clé rouillée");
+
+        assertTrue(game.look().getMessage().contains("ouvre"));
+        assertTrue(game.look().getChallengeChoices().isEmpty());
+
         game.go("est");
         assertTrue(game.isWon());
         assertEquals("Salle du trésor", game.look().getRoomName());
     }
 
     @Test
-    void passingTheGuardWithoutASwordLoses() {
-        Game game = reachHall();
-        game.go("est");
-
-        game.go("est");
-
-        assertTrue(game.isFinished());
-        assertFalse(game.isWon());
-        assertEquals("Couloir", game.look().getRoomName());
-    }
-
-    @Test
-    void fullPathWins() {
+    void keyUsedOutsideTheCorridorDoesNothing() {
         Game game = reachHall();
         game.take("clé rouillée");
-        game.go("ouest");
-        game.talk();
-        game.go("est");
-        game.go("est");
-        game.use("épée");
+
         game.use("clé rouillée");
 
-        game.go("est");
-
-        RoomView view = game.look();
-        assertTrue(view.isFinished());
-        assertTrue(view.isWon());
-        assertTrue(view.getMessage().contains("gagné"));
-        assertTrue(view.getItems().contains("trésor"));
-    }
-
-    @Test
-    void talkingToNobodyAndUsingTheWrongItemFail() {
-        Game game = new Game();
-
-        game.talk();
-        assertTrue(game.look().getMessage().contains("personne"));
-
-        game.go("nord");
-        game.take("clé rouillée");
-        game.use("clé rouillée");
+        assertEquals("Grand hall", game.look().getRoomName());
         assertTrue(game.look().getMessage().contains("pas utiliser"));
     }
 
     @Test
-    void inventoryMessageListsTheBag() {
-        Game game = reachHall();
+    void fullBagRefusesTheSwordUntilCoinsArePutDown() {
+        Game game = new Game();
+        game.take("torche");
+        game.go("nord");
         game.take("clé rouillée");
+        game.take("pièces d'or");
+        game.go("ouest");
+        game.take("corde");
+        game.take("amulette");
+        assertEquals(5, game.look().getInventory().size());
+
+        game.talk();
+        assertFalse(game.look().getInventory().contains("épée"));
+        assertTrue(game.look().getMessage().contains("plein"));
+
+        game.use("pièces d'or");
+        game.talk();
+
+        assertTrue(game.look().getInventory().contains("épée"));
+        assertTrue(game.look().getItems().contains("pièces d'or"));
+    }
+
+    @Test
+    void observingRevealsTheInscription() {
+        Game game = reachHall();
+
+        game.lookAround();
+
+        assertTrue(game.look().getMessage().contains("inscription"));
+        assertTrue(game.look().getMessage().toLowerCase().contains("soleil"));
+    }
+
+    @Test
+    void inventoryMessageListsBagSlotsAndLives() {
+        Game game = new Game();
 
         game.showInventory();
+        assertTrue(game.look().getMessage().contains("vide"));
+        assertTrue(game.look().getMessage().contains("5"));
+        assertTrue(game.look().getMessage().contains("3"));
 
-        assertTrue(game.look().getMessage().contains("clé rouillée"));
+        game.take("torche");
+        game.showInventory();
+        assertTrue(game.look().getMessage().contains("torche"));
+    }
+
+    @Test
+    void talkingToNobodyFails() {
+        Game game = new Game();
+
+        game.talk();
+
+        assertTrue(game.look().getMessage().contains("personne"));
+    }
+
+    @Test
+    void solvedChallengeIsNotPlayedAgain() {
+        Challenge challenge = new Challenge("Q ?", "Le soleil", List.of("La lune", "Le soleil"));
+
+        assertFalse(challenge.checkAnswer("La lune"));
+        assertTrue(challenge.checkAnswer("Le soleil"));
+        assertTrue(challenge.isSolved());
+        assertTrue(challenge.checkAnswer("La lune"));
     }
 
     private Game reachHall() {
         Game game = new Game();
+        game.take("torche");
         game.go("nord");
         return game;
     }
 
-    private Game reachCorridorWithSword() {
+    private Game reachErmitage() {
         Game game = reachHall();
         game.take("clé rouillée");
         game.go("ouest");
-        game.talk();
+        return game;
+    }
+
+    private Game reachCorridor(boolean withTorch, boolean withSword, boolean withAmulet) {
+        Game game = new Game();
+        if (withTorch) {
+            game.take("torche");
+        }
+        game.go("nord");
+        game.take("clé rouillée");
+        game.go("ouest");
+        game.take("corde");
+        if (withAmulet) {
+            game.take("amulette");
+        }
+        if (withSword) {
+            game.talk();
+        }
         game.go("est");
+        game.use("corde");
+        game.go("est");
+        return game;
+    }
+
+    private Game openChallenge(boolean withAmulet) {
+        Game game = reachCorridor(true, true, withAmulet);
+        game.use("épée");
         game.go("est");
         return game;
     }

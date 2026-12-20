@@ -32,6 +32,11 @@ public class GameController {
         view.toggleMusic();
     }
 
+    public void onChallenge(String response) {
+        game.challenge(response);
+        view.show(game.look());
+    }
+
     public void onTake(String itemName) {
         game.take(itemName);
         view.show(game.look());

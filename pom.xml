@@ -7,7 +7,7 @@
     <groupId>adventure</groupId>
     <artifactId>aventure</artifactId>
     <version>1.0</version>
-    <name>Jeu d'aventures</name>
+    <name>Raider of the Lost Pyramid</name>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
