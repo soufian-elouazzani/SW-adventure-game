@@ -1,6 +1,7 @@
 package controller;
 
 import model.Game;
+import model.RoomView;
 import view.GameFrame;
 
 /**
@@ -15,54 +16,77 @@ public class GameController {
         this.view = view;
     }
 
+    /**
+     * Opens the welcome screen. The game itself begins with onStart().
+     */
     public void start() {
         view.showWelcome();
     }
 
-    public void onGo(String direction) {
-        game.go(direction);
-        view.show(game.look());
-    }
-    public void onStartGame() {
-        view.stopMusic();
-        view.show(game.look());
+    public void onStart() {
+        game.start();
+        view.showBeginning(game.look());
     }
 
-    public void onToggleMusic() {
-        view.toggleMusic();
+    public void onGo() {
+        game.go();
+        refresh();
     }
 
-    public void onChallenge(String response) {
-        game.challenge(response);
-        view.show(game.look());
+    public void onBack() {
+        game.goBack();
+        refresh();
     }
 
     public void onTake(String itemName) {
         game.take(itemName);
-        view.show(game.look());
+        refresh();
     }
 
     public void onUse(String itemName) {
         game.use(itemName);
-        view.show(game.look());
+        refresh();
     }
 
-    public void onTalk() {
-        game.talk();
-        view.show(game.look());
+    public void onChallenge(String response) {
+        game.challenge(response);
+        refresh();
     }
 
     public void onLook() {
-        game.lookAround();
-        view.show(game.look());
+        refresh();
     }
 
+    /**
+     * Opens the bag. The item chosen there, if any, is used at once.
+     */
     public void onInventory() {
         game.showInventory();
-        view.show(game.look());
+        String chosen = view.chooseItem(game.look());
+        if (chosen != null) {
+            onUse(chosen);
+        }
     }
 
+    /**
+     * Leaves the current game, once confirmed, and goes back to the welcome screen.
+     */
     public void onQuit() {
-        view.dispose();
+        if (view.confirmQuit()) {
+            view.showWelcome();
+        }
+    }
+
+    private void refresh() {
+        RoomView room = game.look();
+        view.show(room);
+        if (!room.isFinished() || room.isWon()) {
+            return;
+        }
+        if (view.announceDefeat(room)) {
+            onStart();
+        } else {
+            view.showWelcome();
+        }
     }
 }

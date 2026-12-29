@@ -1,39 +1,61 @@
 package view;
 
 import model.RoomView;
+import view.StoryPanel.Statement;
 
-import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.ImageIcon;
 import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.border.TitledBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.Image;
-import java.awt.image.BufferedImage;
-import java.io.IOException;
-import java.io.InputStream;
+import java.awt.GraphicsEnvironment;
+import java.awt.GridLayout;
+import java.awt.Rectangle;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 /**
- * The window: room image, description, message, bag and action buttons.
+ * The window: a welcome screen, then the game screen. In the game, the image of
+ * the room covers the window, with the lives and the general buttons at the top,
+ * the actions of the room and the text frame at the bottom.
  * It displays a RoomView and does not decide whether an action is allowed.
  */
 public class GameFrame extends JFrame {
-    private static final Color BG = new Color(28, 20, 16);
-    private static final Color PANEL = new Color(42, 33, 24);
-    private static final Color MESSAGE_BG = new Color(58, 42, 28);
+    private static final String TITLE = "Raider of the Lost Pyramid";
+    private static final String WELCOME_SCREEN = "welcome";
+    private static final String GAME_SCREEN = "game";
+    private static final String[] RULES = {
+            "Trouvez le trésor caché au fond de la pyramide, en passant de salle en salle.",
+            "Pour avancer, cliquez sur la porte dans l'image. Pour retourner dans la salle précédente, "
+                    + "cliquez sur la flèche « Revenir » à gauche.",
+            "Vous avez trois vies. Une mauvaise réponse, ou un passage raté, en retire une. "
+                    + "À zéro, la partie est perdue.",
+            "Le sac contient trois objets au plus. Choisissez bien : un objet pris ne peut pas être reposé.",
+            "Pour utiliser un objet, ouvrez l'inventaire. Un objet utilisé au bon endroit quitte le sac.",
+            "Écoutez les personnages : ils donnent des indices, et parfois un objet. Regalez-vous bien!"
+    };
+    private static final Map<String, String> ARTICLES = Map.of(
+            "torche", "la ", "corde", "la ", "pièces d'or", "les ",
+            "clé rouillée", "la ", "épée", "l'");
+
     private static final Color GOLD = new Color(212, 168, 83);
     private static final Color TEXT = new Color(243, 230, 208);
     private static final Color BUTTON = new Color(92, 64, 40);
@@ -42,85 +64,69 @@ public class GameFrame extends JFrame {
     private static final Color WIN = new Color(126, 196, 122);
     private static final Color LOSS = new Color(220, 120, 100);
 
-    private final JLabel roomTitleLabel = new JLabel(" ");
+    private final CardLayout screens = new CardLayout();
+    private final BackgroundMusic music = new BackgroundMusic("audio/background.wav");
+    /** One sound button per screen, always in the same state. */
+    private final JButton welcomeSoundButton = action("", BUTTON, this::toggleSound);
+    private final JButton gameSoundButton = action("", BUTTON, this::toggleSound);
+    private final JButton inventoryButton = action("Inventaire", BUTTON, () -> controller().onInventory());
+    private final JButton quitButton = action("Quitter", QUIT, () -> controller().onQuit());
+    /** Takes the place of the quit button when the game is won. */
+    private final JButton replayButton = action("Rejouer", CHOICE, () -> controller().onStart());
     private final JLabel livesLabel = new JLabel(" ");
-    private final JLabel imageLabel = new JLabel("", JLabel.CENTER);
-    private final JTextArea descriptionArea = new JTextArea();
-    private final JLabel statusLabel = new JLabel(" ");
-    private final JLabel inventoryLabel = new JLabel(" ");
+    private final ScenePanel scene = new ScenePanel(() -> controller().onGo(), () -> controller().onBack());
     private final JPanel challengePanel = new JPanel();
-    private final JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+    private final JPanel actionPanel = new WrappingPanel();
+    private final StoryPanel story = new StoryPanel();
+    /** Name of the room on the screen, or null before the first one. */
+    private String shownRoom;
     private controller.GameController controller;
 
     public GameFrame() {
-        super("Raider of the Lost Pyramid");
+        super(TITLE);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setMinimumSize(new Dimension(860, 700));
 
-        JPanel root = new JPanel(new BorderLayout(0, 10));
-        root.setBackground(BG);
-        root.setBorder(BorderFactory.createEmptyBorder(14, 16, 12, 16));
-        setContentPane(root);
+        JButton startButton = action("Commencer le jeu", CHOICE, () -> controller.onStart());
+        startButton.setFont(new Font(Font.SERIF, Font.BOLD, 22));
+        startButton.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(GOLD, 2),
+                BorderFactory.createEmptyBorder(12, 32, 12, 32)));
+        refreshSoundButtons();
 
-        JLabel title = new JLabel("Raider of the Lost Pyramid");
-        title.setFont(new Font(Font.SERIF, Font.BOLD, 26));
-        title.setForeground(GOLD);
-        roomTitleLabel.setFont(new Font(Font.SERIF, Font.PLAIN, 18));
-        roomTitleLabel.setForeground(TEXT);
-        livesLabel.setFont(new Font(Font.SERIF, Font.BOLD, 18));
+        scene.add(createTopBar(), BorderLayout.NORTH);
+        scene.add(createBottom(), BorderLayout.SOUTH);
+        scene.addPassages();
 
-        JPanel titles = new JPanel();
-        titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
-        titles.setOpaque(false);
-        title.setAlignmentX(Component.LEFT_ALIGNMENT);
-        roomTitleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        titles.add(title);
-        titles.add(Box.createVerticalStrut(2));
-        titles.add(roomTitleLabel);
+        setLayout(screens);
+        add(new WelcomePanel(TITLE, startButton, welcomeSoundButton), WELCOME_SCREEN);
+        add(scene, GAME_SCREEN);
+    }
 
-        JPanel header = new JPanel(new BorderLayout());
-        header.setOpaque(false);
-        header.add(titles, BorderLayout.WEST);
-        header.add(livesLabel, BorderLayout.EAST);
+    private JPanel createTopBar() {
+        livesLabel.setFont(new Font(Font.SERIF, Font.BOLD, 40));
+        livesLabel.setForeground(new Color(224, 70, 56));
+        livesLabel.setVerticalAlignment(JLabel.TOP);
 
-        imageLabel.setPreferredSize(new Dimension(900, 320));
-        imageLabel.setOpaque(true);
-        imageLabel.setBackground(new Color(12, 10, 9));
-        imageLabel.setForeground(GOLD);
-        imageLabel.setFont(new Font(Font.SERIF, Font.ITALIC, 28));
-        imageLabel.setBorder(BorderFactory.createLineBorder(GOLD, 2));
+        // A hidden button leaves no gap in a BoxLayout.
+        JPanel menu = new JPanel();
+        menu.setLayout(new BoxLayout(menu, BoxLayout.Y_AXIS));
+        menu.setOpaque(false);
+        for (JButton button : new JButton[]{gameSoundButton, inventoryButton, quitButton, replayButton}) {
+            button.setAlignmentX(Component.RIGHT_ALIGNMENT);
+            button.setMaximumSize(new Dimension(Integer.MAX_VALUE, button.getPreferredSize().height));
+            menu.add(button);
+        }
 
-        JPanel north = new JPanel(new BorderLayout(0, 8));
-        north.setOpaque(false);
-        north.add(header, BorderLayout.NORTH);
-        north.add(imageLabel, BorderLayout.CENTER);
+        JPanel top = new JPanel(new BorderLayout());
+        top.setOpaque(false);
+        top.setBorder(BorderFactory.createEmptyBorder(14, 24, 0, 16));
+        top.add(livesLabel, BorderLayout.WEST);
+        top.add(menu, BorderLayout.EAST);
+        return top;
+    }
 
-        descriptionArea.setEditable(false);
-        descriptionArea.setLineWrap(true);
-        descriptionArea.setWrapStyleWord(true);
-        descriptionArea.setFont(new Font(Font.SERIF, Font.PLAIN, 16));
-        descriptionArea.setBackground(PANEL);
-        descriptionArea.setForeground(TEXT);
-        descriptionArea.setCaretColor(GOLD);
-        descriptionArea.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
-        descriptionArea.setRows(8);
-
-        JScrollPane descriptionScroll = new JScrollPane(descriptionArea);
-        descriptionScroll.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, GOLD));
-        descriptionScroll.getViewport().setBackground(PANEL);
-
-        statusLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
-        statusLabel.setForeground(GOLD);
-        inventoryLabel.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 15));
-        inventoryLabel.setForeground(TEXT);
-
-        JPanel messagePanel = new JPanel(new BorderLayout());
-        messagePanel.setBackground(MESSAGE_BG);
-        messagePanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(3, 0, 0, 0, GOLD),
-                BorderFactory.createEmptyBorder(8, 10, 8, 10)));
-        messagePanel.add(statusLabel, BorderLayout.CENTER);
-
+    private JPanel createBottom() {
         challengePanel.setLayout(new BoxLayout(challengePanel, BoxLayout.Y_AXIS));
         challengePanel.setBackground(new Color(54, 38, 22));
         challengePanel.setBorder(BorderFactory.createTitledBorder(
@@ -131,178 +137,316 @@ public class GameFrame extends JFrame {
                 new Font(Font.SERIF, Font.BOLD, 14),
                 GOLD));
         challengePanel.setVisible(false);
+        actionPanel.setOpaque(false);
 
-        buttonPanel.setOpaque(false);
-        JLabel credit = new JLabel("ELOUAZZANI Soufian    ·    BOUTI Chaimae");
-        credit.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-        credit.setForeground(new Color(148, 122, 88));
-        credit.setBorder(BorderFactory.createEmptyBorder(4, 4, 0, 0));
-
-        JPanel south = new JPanel();
-        south.setLayout(new BoxLayout(south, BoxLayout.Y_AXIS));
-        south.setOpaque(false);
-        messagePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        inventoryLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel bottom = new JPanel();
+        bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
+        bottom.setOpaque(false);
+        bottom.setBorder(BorderFactory.createEmptyBorder(0, 40, 24, 40));
         challengePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        buttonPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        credit.setAlignmentX(Component.LEFT_ALIGNMENT);
-        south.add(messagePanel);
-        south.add(Box.createVerticalStrut(6));
-        south.add(inventoryLabel);
-        south.add(Box.createVerticalStrut(6));
-        south.add(challengePanel);
-        south.add(buttonPanel);
-        south.add(credit);
-
-        add(north, BorderLayout.NORTH);
-        add(descriptionScroll, BorderLayout.CENTER);
-        add(south, BorderLayout.SOUTH);
+        actionPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        story.setAlignmentX(Component.LEFT_ALIGNMENT);
+        bottom.add(challengePanel);
+        bottom.add(actionPanel);
+        bottom.add(Box.createVerticalStrut(4));
+        bottom.add(story);
+        return bottom;
     }
 
     public void setController(controller.GameController controller) {
         this.controller = controller;
     }
 
+    private controller.GameController controller() {
+        return controller;
+    }
+
+    /**
+     * Shows the welcome screen, when the window opens or after a game.
+     * The music starts the first time, then never stops by itself.
+     */
+    public void showWelcome() {
+        story.stop();
+        screens.show(getContentPane(), WELCOME_SCREEN);
+        openWindow();
+        music.start();
+    }
+
+    /**
+     * Asks the player before leaving the game. Closing the dialog means no.
+     *
+     * @return true when the player really wants to leave
+     */
+    public boolean confirmQuit() {
+        boolean[] confirmed = {false};
+        JDialog dialog = new JDialog(this, "Quitter le jeu", true);
+        JButton yes = action("Oui", QUIT, () -> {
+            confirmed[0] = true;
+            dialog.dispose();
+        });
+        JButton no = action("Non", BUTTON, dialog::dispose);
+        open(dialog, dialogTitle("Êtes-vous sûr de vouloir quitter le jeu ?", TEXT), no, yes, no);
+        return confirmed[0];
+    }
+
+    /**
+     * Tells the player that the game is lost.
+     *
+     * @return true to play again, false when the dialog is closed
+     */
+    public boolean announceDefeat(RoomView room) {
+        boolean[] again = {false};
+        JDialog dialog = new JDialog(this, "Partie perdue", true);
+        JButton restart = action("Recommencer", CHOICE, () -> {
+            again[0] = true;
+            dialog.dispose();
+        });
+
+        JPanel texts = new JPanel(new BorderLayout(0, 14));
+        texts.setOpaque(false);
+        texts.add(dialogTitle("Le raider est mort. Vous avez perdu !", LOSS), BorderLayout.NORTH);
+        JLabel cause = new JLabel(toHtml(room.getMessage(), 320));
+        cause.setFont(new Font(Font.SERIF, Font.PLAIN, 17));
+        cause.setForeground(TEXT);
+        texts.add(cause, BorderLayout.CENTER);
+        open(dialog, texts, restart, restart);
+        return again[0];
+    }
+
+    /**
+     * Shows the items of the bag, each one with a button to use it.
+     *
+     * @return the name of the item to use, or null when the dialog is closed
+     */
+    public String chooseItem(RoomView room) {
+        String[] chosen = {null};
+        JDialog dialog = new JDialog(this, "Inventaire", true);
+
+        JPanel items = new JPanel(new GridLayout(0, 1, 0, 10));
+        items.setOpaque(false);
+        for (String item : room.getInventory()) {
+            JLabel name = new JLabel(withArticle(item));
+            name.setFont(new Font(Font.SERIF, Font.PLAIN, 19));
+            name.setForeground(TEXT);
+            JPanel row = new JPanel(new BorderLayout(60, 0));
+            row.setOpaque(false);
+            row.add(name, BorderLayout.CENTER);
+            row.add(action("Utiliser", CHOICE, () -> {
+                chosen[0] = item;
+                dialog.dispose();
+            }), BorderLayout.EAST);
+            items.add(row);
+        }
+        JLabel places = new JLabel(room.getMessage());
+        places.setFont(new Font(Font.SERIF, Font.ITALIC, 16));
+        places.setForeground(GOLD);
+
+        JPanel content = new JPanel(new BorderLayout(0, 16));
+        content.setOpaque(false);
+        content.add(dialogTitle("Votre sac", GOLD), BorderLayout.NORTH);
+        content.add(items, BorderLayout.CENTER);
+        content.add(places, BorderLayout.SOUTH);
+        JButton close = action("Fermer", BUTTON, dialog::dispose);
+        open(dialog, content, close, close);
+        return chosen[0];
+    }
+
+    private static JLabel dialogTitle(String text, Color color) {
+        JLabel title = new JLabel(text, JLabel.CENTER);
+        title.setFont(new Font(Font.SERIF, Font.BOLD, 20));
+        title.setForeground(color);
+        return title;
+    }
+
+    /** Opens a dialog in the colors of the game and waits until it is closed. Escape closes it. */
+    private void open(JDialog dialog, JComponent center, JButton byDefault, JButton... choices) {
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 16, 0));
+        buttons.setOpaque(false);
+        for (JButton button : choices) {
+            button.setPreferredSize(new Dimension(Math.max(110, button.getPreferredSize().width), 36));
+            buttons.add(button);
+        }
+        JPanel content = new JPanel(new BorderLayout(0, 22));
+        content.setBackground(new Color(28, 20, 16));
+        content.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(GOLD, 2),
+                BorderFactory.createEmptyBorder(26, 36, 22, 36)));
+        content.add(center, BorderLayout.CENTER);
+        content.add(buttons, BorderLayout.SOUTH);
+
+        dialog.setContentPane(content);
+        dialog.getRootPane().setDefaultButton(byDefault);
+        dialog.getRootPane().registerKeyboardAction(event -> dialog.dispose(),
+                KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dialog.setResizable(false);
+        dialog.pack();
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
+    }
+
+    private void toggleSound() {
+        music.setMuted(!music.isMuted());
+        refreshSoundButtons();
+    }
+
+    private void refreshSoundButtons() {
+        String label = music.isMuted() ? "Activer le son" : "Couper le son";
+        welcomeSoundButton.setText(label);
+        gameSoundButton.setText(label);
+    }
+
+    private void openWindow() {
+        if (isVisible()) {
+            return;
+        }
+        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        setSize(Math.min(1200, screen.width), Math.min(860, screen.height));
+        setLocationRelativeTo(null);
+        setVisible(true);
+    }
+
+    /**
+     * Shows the first room of a new game, with the rules after its description.
+     */
+    public void showBeginning(RoomView room) {
+        shownRoom = null;
+        show(room);
+    }
+
+    /**
+     * Shows the result of an action. The description is told only when the
+     * player enters a room. When a character speaks, the player must listen to
+     * the end before the doors, the items and the bag are available.
+     */
     public void show(RoomView room) {
-        roomTitleLabel.setText(room.getRoomName());
-        livesLabel.setText(formatLives(room.getLives()));
-        showImage(room);
-        descriptionArea.setText(formatRoom(room));
-        descriptionArea.setCaretPosition(0);
-        statusLabel.setText(toHtml(room.getMessage() == null ? "" : room.getMessage()));
-        if (room.isFinished() && room.isWon()) {
-            statusLabel.setForeground(WIN);
-        } else if (room.isFinished()) {
-            statusLabel.setForeground(LOSS);
+        boolean beginning = shownRoom == null;
+        boolean entering = !room.getRoomName().equals(shownRoom);
+        shownRoom = room.getRoomName();
+
+        livesLabel.setText(room.getLives() > 0 ? "♥ ".repeat(room.getLives()).trim() : " ");
+        livesLabel.setToolTipText("Vies : " + room.getLives());
+        inventoryButton.setVisible(!room.isFinished());
+        quitButton.setVisible(!room.isWon());
+        replayButton.setVisible(room.isWon());
+
+        List<Statement> statements = messageOf(room);
+        int lastSpoken = statements.size() - 1;
+        if (entering) {
+            statements.add(new Statement(room.getRoomName(), room.getDescription(), TEXT));
+        }
+        if (beginning) {
+            for (String rule : RULES) {
+                statements.add(new Statement("Règles du jeu", rule, TEXT));
+            }
+        }
+        if (beginning || room.isWon()) {
+            statements.add(new Statement(TITLE, "Un jeu de ELOUAZZANI Soufian et BOUTI Chaimae.", TEXT));
+        }
+
+        if (entering && isCharacterVisible(room) && lastSpoken >= 0) {
+            showControls(room, false);
+            story.tell(statements, lastSpoken, () -> showControls(room, true));
         } else {
-            statusLabel.setForeground(GOLD);
+            showControls(room, true);
+            story.tell(statements);
         }
-        inventoryLabel.setText(formatInventory(room));
-        rebuildChallenge(room);
-        rebuildButtons(room);
-        if (!isVisible()) {
-            pack();
-            setSize(Math.max(getWidth(), 980), Math.max(getHeight(), 860));
-            setLocationRelativeTo(null);
-            setVisible(true);
-        } else {
-            revalidate();
-            repaint();
-        }
+        screens.show(getContentPane(), GAME_SCREEN);
+        openWindow();
     }
 
-    private void showImage(RoomView room) {
-        if (room.isBlinded()) {
-            imageLabel.setIcon(null);
-            imageLabel.setText("Obscurité");
-            return;
-        }
-        ImageIcon icon = loadImage(room.getImagePath());
-        if (icon == null) {
-            imageLabel.setIcon(null);
-            imageLabel.setText(room.getRoomName());
-            return;
-        }
-        imageLabel.setText(null);
-        imageLabel.setIcon(icon);
+    /** The character is always in the room, but nobody can see it in the dark. */
+    private boolean isCharacterVisible(RoomView room) {
+        return room.getCharacterName() != null && !room.isBlinded();
     }
 
-    private String formatRoom(RoomView room) {
-        StringBuilder text = new StringBuilder();
-        text.append(room.getDescription());
-        if (room.getCharacterName() != null) {
-            text.append("\n\nPrésent : ").append(room.getCharacterName());
-            text.append(" — ").append(room.getCharacterDescription());
+    /** One statement per line of the message. */
+    private List<Statement> messageOf(RoomView room) {
+        Color color = new Color(255, 206, 110);
+        if (room.isFinished()) {
+            color = room.isWon() ? WIN : LOSS;
         }
-        if (!room.getItems().isEmpty()) {
-            text.append("\n\nAu sol : ").append(String.join(", ", room.getItems()));
+        List<Statement> statements = new ArrayList<>();
+        for (String line : room.getMessage().split("\n")) {
+            if (!line.isBlank()) {
+                statements.add(new Statement(room.getRoomName(), line, color));
+            }
         }
-        text.append("\n\nVous pouvez :");
-        if (!room.isFinished()) {
-            for (String exit : room.getExits()) {
-                text.append("\n- aller vers ").append(exit);
-            }
-            for (String item : room.getItems()) {
-                text.append("\n- prendre ").append(item);
-            }
-            for (String item : room.getInventory()) {
-                text.append("\n- utiliser ").append(item);
-            }
-            if (room.getCharacterName() != null) {
-                text.append("\n- parler");
-            }
-            if (!room.getChallengeChoices().isEmpty()) {
-                text.append("\n\nÉnigme : ").append(room.getChallengeQuestion());
-                for (String choice : room.getChallengeChoices()) {
-                    text.append("\n- répondre ").append(choice);
-                }
-            }
-            text.append("\n- observer");
-            text.append("\n- consulter l'inventaire");
-        }
-        text.append("\n- quitter");
-        return text.toString();
+        return statements;
     }
 
-    private String formatInventory(RoomView room) {
-        String contents = room.getInventory().isEmpty()
-                ? "vide"
-                : String.join(", ", room.getInventory());
-        return "Sac (" + room.getInventory().size() + "/" + room.getMaxWeight() + ") : " + contents;
-    }
-
-    private String formatLives(int lives) {
-        if (lives <= 0) {
-            return "<html><span style='color:#e8d7b0'>Vies </span><span style='color:#d06050'>0</span></html>";
+    private void showControls(RoomView room, boolean available) {
+        scene.showRoom(room.getImagePath(), room.isBlinded(),
+                available && room.isExitAvailable(), available && room.isBackAvailable());
+        inventoryButton.setEnabled(available);
+        challengePanel.removeAll();
+        challengePanel.setVisible(false);
+        actionPanel.removeAll();
+        if (available) {
+            rebuildChallenge(room);
+            rebuildActions(room);
         }
-        return "<html><span style='color:#e8d7b0'>Vies </span><span style='color:#e05a48'>"
-                + "♥".repeat(lives) + "</span></html>";
+        revalidate();
+        repaint();
     }
 
     private void rebuildChallenge(RoomView room) {
-        challengePanel.removeAll();
-        if (room.isFinished() || room.getChallengeChoices().isEmpty()) {
-            challengePanel.setVisible(false);
+        if (room.getChallengeQuestion() == null) {
             return;
         }
-        JLabel prompt = new JLabel(toHtml(room.getChallengeQuestion()));
+        JLabel prompt = new JLabel(toHtml(room.getChallengeQuestion(), 520));
         prompt.setForeground(GOLD);
         prompt.setFont(new Font(Font.SERIF, Font.BOLD, 16));
         prompt.setAlignmentX(Component.LEFT_ALIGNMENT);
         prompt.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
 
-        JPanel choices = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        choices.setOpaque(false);
-        choices.setAlignmentX(Component.LEFT_ALIGNMENT);
-        for (String choice : room.getChallengeChoices()) {
-            choices.add(action(choice, CHOICE, () -> controller.onChallenge(choice)));
-        }
+        JTextField answerField = new JTextField(24);
+        answerField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 15));
+        JButton answerButton = action("Répondre", CHOICE, () -> controller.onChallenge(answerField.getText()));
+        // An empty answer is a slip, not an attempt: nothing is sent.
+        answerButton.setEnabled(false);
+        answerField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent event) {
+                refresh();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent event) {
+                refresh();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent event) {
+                refresh();
+            }
+
+            private void refresh() {
+                answerButton.setEnabled(!answerField.getText().isBlank());
+            }
+        });
+        answerField.addActionListener(event -> answerButton.doClick());
+
+        JPanel answerPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        answerPanel.setOpaque(false);
+        answerPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        answerPanel.add(answerField);
+        answerPanel.add(answerButton);
         challengePanel.add(prompt);
-        challengePanel.add(choices);
+        challengePanel.add(answerPanel);
         challengePanel.setVisible(true);
     }
 
-    private void rebuildButtons(RoomView room) {
-        buttonPanel.removeAll();
-        if (!room.isFinished()) {
-            for (String exit : room.getExits()) {
-                buttonPanel.add(action("Aller " + exit, BUTTON, () -> controller.onGo(exit)));
-            }
-            for (String item : room.getItems()) {
-                buttonPanel.add(action("Prendre " + item, BUTTON, () -> controller.onTake(item)));
-            }
-            for (String item : room.getInventory()) {
-                buttonPanel.add(action("Utiliser " + item, BUTTON, () -> controller.onUse(item)));
-            }
-            if (room.getCharacterName() != null) {
-                buttonPanel.add(action("Parler", BUTTON, controller::onTalk));
-            }
-            buttonPanel.add(action("Observer", BUTTON, controller::onLook));
-            buttonPanel.add(action("Inventaire", BUTTON, controller::onInventory));
+    private void rebuildActions(RoomView room) {
+        if (room.isFinished()) {
+            return;
         }
-        buttonPanel.add(action("Quitter", QUIT, controller::onQuit));
-        buttonPanel.revalidate();
-        buttonPanel.repaint();
+        for (String item : room.getItems()) {
+            actionPanel.add(action("Prendre " + withArticle(item), BUTTON, () -> controller.onTake(item)));
+        }
+    }
+
+    private static String withArticle(String item) {
+        return ARTICLES.getOrDefault(item, "") + item;
     }
 
     private JButton action(String label, Color background, Runnable command) {
@@ -320,27 +464,46 @@ public class GameFrame extends JFrame {
         return button;
     }
 
-    private static String toHtml(String text) {
+    private static String toHtml(String text, int width) {
         String escaped = text
                 .replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;");
-        return "<html><body style='width:820px'>" + escaped + "</body></html>";
+        return "<html><body style='width:" + width + "px'>" + escaped + "</body></html>";
     }
 
-    private ImageIcon loadImage(String path) {
-        try (InputStream in = GameFrame.class.getClassLoader().getResourceAsStream(path)) {
-            if (in == null) {
-                return null;
+    /** Buttons in rows: takes the height of all the rows it needs. */
+    private static class WrappingPanel extends JPanel {
+        private static final int GAP = 8;
+
+        WrappingPanel() {
+            super(new FlowLayout(FlowLayout.LEFT, GAP, GAP));
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            if (getComponentCount() == 0) {
+                return new Dimension(0, 0);
             }
-            BufferedImage image = ImageIO.read(in);
-            if (image == null) {
-                return null;
+            int available = getParent().getWidth() - 80;
+            int x = GAP;
+            int rows = 1;
+            int height = 0;
+            for (Component button : getComponents()) {
+                Dimension size = button.getPreferredSize();
+                height = Math.max(height, size.height);
+                if (x > GAP && x + size.width + GAP > available) {
+                    rows++;
+                    x = GAP;
+                }
+                x += size.width + GAP;
             }
-            Image scaled = image.getScaledInstance(900, 320, Image.SCALE_SMOOTH);
-            return new ImageIcon(scaled);
-        } catch (IOException ex) {
-            return null;
+            return new Dimension(0, rows * (height + GAP) + GAP);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
         }
     }
 }

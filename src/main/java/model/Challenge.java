@@ -1,6 +1,7 @@
 package model;
 
-import java.util.List;
+import java.text.Normalizer;
+import java.util.Locale;
 
 /**
  * A riddle that blocks an exit until the player answers it.
@@ -9,21 +10,15 @@ import java.util.List;
 public class Challenge {
     private final String question;
     private final String answer;
-    private final List<String> choices;
     private boolean solved;
 
-    public Challenge(String question, String answer, List<String> choices) {
+    public Challenge(String question, String answer) {
         this.question = question;
         this.answer = answer;
-        this.choices = List.copyOf(choices);
     }
 
     public String getQuestion() {
         return question;
-    }
-
-    public List<String> getChoices() {
-        return choices;
     }
 
     public boolean isSolved() {
@@ -31,16 +26,21 @@ public class Challenge {
     }
 
     /**
+     * Case, accents and a leading French article are ignored: "L'Homme" equals "homme".
+     *
      * @return true when the answer is accepted; a correct answer is stored as solved
      */
-    public boolean checkAnswer(String given) {
-        if (solved) {
-            return true;
+    public boolean checkAnswer(String answer) {
+        if (!solved && answer != null) {
+            solved = simplify(this.answer).equals(simplify(answer));
         }
-        if (given != null && answer.equalsIgnoreCase(given.trim())) {
-            solved = true;
-            return true;
-        }
-        return false;
+        return solved;
+    }
+
+    private static String simplify(String text) {
+        return Normalizer.normalize(text.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .replaceFirst("^(le |la |l['’]|un |une )", "")
+                .trim();
     }
 }

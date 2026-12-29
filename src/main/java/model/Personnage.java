@@ -1,5 +1,6 @@
 package model;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -8,16 +9,12 @@ import java.util.List;
  */
 public class Personnage {
     private final String name;
-    private String description;
     private final List<String> dialogue;
-    private final Item gift;
-    private boolean giftGiven;
-    private int spoken;
+    private Item gift;
 
-    public Personnage(String name, String description, List<String> dialogue, Item gift) {
+    public Personnage(String name, List<String> dialogue, Item gift) {
         this.name = name;
-        this.description = description;
-        this.dialogue = List.copyOf(dialogue);
+        this.dialogue = new ArrayList<>(dialogue);
         this.gift = gift;
     }
 
@@ -25,39 +22,28 @@ public class Personnage {
         return name;
     }
 
-    public String getDescription() {
-        return description;
-    }
-
-    public void stepAside() {
-        description = "Le gardien s'est écarté et ne bloque plus la porte.";
+    public Item getGift() {
+        return gift;
     }
 
     /**
-     * @return the next line, then the last line if the dialogue is exhausted
+     * Each line is said once, except the last one, which is repeated.
      */
     public String talk() {
         if (dialogue.isEmpty()) {
             return name + " ne dit rien.";
         }
-        String line = dialogue.get(Math.min(spoken, dialogue.size() - 1));
-        if (spoken < dialogue.size() - 1) {
-            spoken++;
-        }
-        return line;
+        return dialogue.size() > 1 ? dialogue.remove(0) : dialogue.get(0);
     }
 
     /**
-     * @return the gift the first time it is offered, otherwise null
+     * Hands over the gift: the character does not own it any more.
+     *
+     * @return the gift the first time, then null
      */
     public Item offerGift() {
-        if (gift == null || giftGiven) {
-            return null;
-        }
-        return gift;
-    }
-
-    public void markGiftGiven() {
-        giftGiven = true;
+        Item offered = gift;
+        gift = null;
+        return offered;
     }
 }

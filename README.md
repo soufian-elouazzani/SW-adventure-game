@@ -2,7 +2,7 @@
 
 **Auteurs :** ELOUAZZANI Soufian, BOUTI Chaimae
 
-Jeu d'exploration en Java (Swing). Le raider entre dans la pyramide, se déplace de salle en salle, ramasse des objets, parle aux personnages et doit atteindre le trésor.
+Jeu d'exploration en Java (Swing). Le raider entre dans la pyramide, se déplace de salle en salle, ramasse des objets, écoute les personnages et doit atteindre le trésor.
 
 ## Prérequis
 
@@ -34,43 +34,50 @@ mvn -q test
 
 ## La fenêtre
 
-En haut : le titre, le nom de la salle, les vies, puis l'image. Au milieu : la description, les personnages, ce qui est au sol, et la liste « Vous pouvez ». Sous le texte : le message de la dernière action, puis le sac (places / 5). En bas : les boutons, qui reprennent les actions du texte.
+Le jeu s'ouvre sur un écran d'accueil : l'image de la pyramide, le titre et le bouton « Commencer le jeu ». La musique tourne en boucle pendant toute la partie. Le bouton en haut à droite, présent aussi pendant le jeu, coupe le son ou le remet.
 
-Quand une énigme est en cours, les réponses s'affichent dans le cadre « Énigme ». Quand la partie est gagnée ou perdue, il ne reste que le bouton Quitter. Quitter ferme la fenêtre sans sauvegarder.
+Pendant la partie, l'image de la salle couvre toute la fenêtre. En haut à gauche : les vies. En haut à droite : le son, Inventaire et Quitter. En bas, un cadre écrit lettre par lettre : à l'entrée d'une salle, ce qui se passe, ce que dit le personnage et la description ; au début de la partie, les règles du jeu ; après une action, seulement son résultat. Un clic sur le cadre passe à la phrase suivante ; pendant l'écriture, il affiche la phrase en entier. Juste au-dessus : les objets à prendre.
+
+Un personnage parle dès que le raider entre. La porte, les objets et l'inventaire sont disponibles quand il a fini.
+
+Le bouton Inventaire ouvre un dialogue avec les objets du sac et, pour chacun, un bouton Utiliser.
+
+Pour passer à la salle suivante, cliquer sur la porte dans l'image. Pour retourner dans la salle précédente, cliquer sur la flèche « Revenir » à gauche.
+
+Quand une énigme garde la sortie, le cadre « Énigme » s'affiche : il faut y écrire la réponse. Quand le raider meurt, un dialogue l'annonce et propose de recommencer. Quand la partie est gagnée, le bouton Quitter devient Rejouer et relance une nouvelle partie. Quitter demande une confirmation, puis revient à l'écran d'accueil sans sauvegarder ; « Commencer le jeu » relance une nouvelle partie. Pour fermer le jeu, utiliser la croix de la fenêtre.
 
 ## Comment gagner
 
-Le raider commence à l'entrée, sac vide, trois vies.
+Exemple de partie sans perdre de vie :
 
-1. Prendre torche, Aller nord.
-2. Prendre clé rouillée, Aller ouest.
-3. Prendre corde, Parler (l'archéologue donne l'épée et un indice), Aller est.
-4. Utiliser corde, Aller est (couloir).
-5. Utiliser épée, puis au choix :
-   - Utiliser clé rouillée, Aller est
-   - ou Aller est, puis répondre « Le soleil »
+1. Entrée : Prendre la torche, cliquer sur la porte.
+2. Grand hall : Prendre la corde, répondre « Râ » à l'énigme.
+3. Salle de la fosse : Inventaire > utiliser la corde, cliquer sur la porte.
+4. Ermitage : écouter l'archéologue, Prendre l'épée et la clé rouillée, cliquer sur la porte.
+5. Galerie sombre : Inventaire > utiliser la torche, lire l'inscription, cliquer sur la porte.
+6. Salle du gardien : Inventaire > utiliser l'épée, répondre « homme » à l'énigme, Inventaire > utiliser la clé rouillée, cliquer sur la porte.
 
-Le message « Vous avez trouvé le trésor. Vous avez gagné. » s'affiche.
+Le message « Vous avez trouvé le trésor. Vous avez gagné ! » s'affiche.
+
+## Les salles
+
+| Salle | On y trouve | Pour passer | Sans l'objet |
+|---|---|---|---|
+| Entrée | torche | libre | |
+| Grand hall | corde, pièces d'or (inutiles) | énigme | |
+| Salle de la fosse | rien | corde | une vie, on ne passe pas |
+| Ermitage | clé rouillée, épée (archéologue) | libre | |
+| Galerie sombre | un indice, visible avec la torche | torche | une vie, on ne passe pas |
+| Salle du gardien | gardien momifié | épée, énigme et clé rouillée | une vie, on ne passe pas |
+| Salle du trésor | le trésor | victoire | |
 
 ## Règles utiles
 
-- Le sac contient 5 objets au plus. Utiliser les pièces d'or les repose au sol et libère une place.
-- Sans torche, le couloir reste obscur : avancer vers le gardien ne retire pas de vie.
-- Sans épée, le gardien frappe et retire une vie. À zéro vie, la partie est perdue.
-- Une mauvaise réponse à l'énigme retire une vie. L'amulette absorbe le premier échec, puis se brise. Une énigme réussie n'est plus rejouée.
-- La porte du trésor s'ouvre avec la clé rouillée ou avec la bonne réponse. Elle ne se referme pas. Le trésor s'affiche mais ne peut pas être emporté.
-- Observer, dans une salle éclairée, peut révéler une inscription.
-
-## Carte
-
-```
-Entrée --nord--> Grand hall --est (corde)--> Couloir --est--> Trésor
-                     |
-                   ouest
-                     |
-                  Ermitage
-```
+- Le sac contient 3 objets au plus. Un objet pris ne peut pas être reposé. Un objet utilisé au bon endroit quitte le sac ; ailleurs, il y reste.
+- On peut revenir en arrière. Un obstacle franchi le reste : pas de défi à refaire, pas de vie perdue une deuxième fois.
+- Exception : le plafond s'effondre à l'entrée de la galerie sombre. On ne peut plus revenir à l'ermitage : sans la torche, l'épée et la clé rouillée, la partie est perdue.
+- Une mauvaise réponse, ou un passage tenté sans avoir utilisé le bon objet, retire une vie, et le raider reste dans la même salle. Avoir l'objet dans le sac ne suffit pas, et le jeu ne le rappelle pas. À zéro vie, la partie est perdue.
 
 ## Données
 
-Les images des salles sont dans `src/main/resources/images/`. Le jeu n'utilise pas de base de données. L'application à évaluer est le projet Maven, sous `src/main/java`.
+Les images sont dans `src/main/resources/images/` et la musique dans `src/main/resources/audio/`. Le jeu n'utilise pas de base de données. L'application à évaluer est le projet Maven, sous `src/main/java`.

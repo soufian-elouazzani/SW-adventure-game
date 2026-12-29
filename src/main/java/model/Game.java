@@ -6,315 +6,234 @@ import java.util.List;
 /**
  * Rules of the adventure. This class creates the pyramid and applies every
  * player action. It does not print and it does not know about the window.
+ * start() must be called before any other action.
+ *
+ * An obstacle is passed with the right item, which is then used up, or with the
+ * right answer. Having the item in the bag is not enough: the player must think
+ * of using it, and the game does not say so. Each failure costs a life and leaves the player in the same room.
+ * An item taken cannot be put back. Once passed, an obstacle stays passed.
  */
 public class Game {
-    private final Player player;
+    private static final String TORCH = "torche";
+    private static final String ROPE = "corde";
+    private static final String COINS = "pièces d'or";
+    private static final String KEY = "clé rouillée";
+    private static final String SWORD = "épée";
+    private static final String TREASURE = "trésor";
+
+    private Player player;
+    /** From the entrance to the treasure: the previous room is the one before in the list. */
     private final List<Room> rooms = new ArrayList<>();
-    private Exit pendingExit;
-    private String lastMessage;
     private boolean finished;
     private boolean won;
+    /** Result of the last action, copied into the RoomView. One line per statement, empty when there is nothing to say. */
+    private String message;
 
-    public Game() {
-        player = new Player(createWorld());
-        lastMessage = "Bienvenue dans la pyramide. Trouvez le trésor. Vous avez trois vies.";
-    }
-
+    /**
+     * Begins a new game: new pyramid, empty bag, three lives.
+     */
     public void start() {
-        lastMessage = "Vous entrez dans la pyramide. Le sac est vide et il vous reste trois vies.";
+        rooms.clear();
+        createRooms();
+        player = new Player(rooms.get(0));
+        finished = false;
+        won = false;
+        message = "Vous arrivez devant la pyramide. Votre sac est vide et vous avez trois vies.";
     }
 
-    public List<Room> getRooms() {
-        return List.copyOf(rooms);
-    }
-
-    public RoomView look() {
-        Room room = player.getCurrentRoom();
-        boolean blinded = isBlind(room);
-        Personnage personnage = blinded ? null : room.getPersonnage();
-        String characterName = null;
-        String characterDescription = null;
-        if (personnage != null) {
-            characterName = personnage.getName();
-            characterDescription = personnage.getDescription();
-        }
-        String question = null;
-        List<String> choices = List.of();
-        if (!finished && pendingExit != null && pendingExit.getChallenge() != null) {
-            question = pendingExit.getChallenge().getQuestion();
-            choices = pendingExit.getChallenge().getChoices();
-        }
-        String description = blinded
-                ? "L'obscurité est presque totale. Vous distinguez à peine vos pieds. Une torche vous permettrait d'y voir."
-                : room.getDescription();
-        return new RoomView(
-                room.getName(),
-                description,
-                room.getImagePath(),
-                blinded,
-                room.getExitNames(),
-                blinded ? List.of() : room.getItemNames(),
-                characterName,
-                characterDescription,
-                lastMessage,
-                player.getItemNames(),
-                player.getCarriedWeight(),
-                Player.MAX_ITEMS,
-                player.getLives(),
-                question,
-                choices,
-                finished,
-                won
-        );
-    }
-
-    public void go(String direction) {
+    /**
+     * Goes through the exit of the current room. The guard is checked first,
+     * then the riddle, then the item the exit requires.
+     */
+    public void go() {
         if (finished) {
             return;
         }
-        Room room = player.getCurrentRoom();
-        Exit exit = room.getExit(direction);
+        Exit exit = player.getCurrentRoom().getExit();
         if (exit == null) {
-            pendingExit = null;
-            lastMessage = "Il n'y a pas de passage vers " + direction + ".";
-            return;
-        }
-        if (exit != pendingExit) {
-            pendingExit = null;
-        }
-        if (isBlind(room) && (exit.isGuarded() || exit.getChallenge() != null)) {
-            lastMessage = "Il fait trop sombre pour avancer. Il vous faut une torche.";
+            message = "Il n'y a pas de passage.";
             return;
         }
         if (exit.isGuarded()) {
-            String guardItem = exit.getGuardItemName();
-            if (guardItem == null || !player.hasItem(guardItem)) {
-                strike();
-                return;
-            }
-            lastMessage = "Le gardien vous barre la route. Utilisez " + guardItem + ".";
+            hurt("Le gardien vous frappe et vous repousse.");
             return;
         }
-        Challenge challenge = exit.getChallenge();
-        if (challenge != null && !challenge.isSolved() && exit.isLocked()) {
-            pendingExit = exit;
-            lastMessage = "Une épreuve garde cette sortie. Choisissez une réponse.";
+        if (currentChallenge() != null) {
+            message = "La porte est fermée. Répondez à l'énigme pour l'ouvrir.";
             return;
         }
-        if (exit.isLocked()) {
-            pendingExit = null;
-            lastMessage = lockedMessage(exit);
+        if (!exit.isLocked()) {
+            enterNextRoom("");
             return;
         }
-        pendingExit = null;
-        enter(exit, "Vous allez vers " + direction + ".");
+        hurt(switch (exit.getRequiredItem().getName()) {
+            case ROPE -> "Vous tombez dans la fosse et remontez péniblement.";
+            case TORCH -> "Vous trébuchez dans le noir et vous vous blessez.";
+            default -> "Vous forcez la porte, mais un piège se déclenche et vous blesse.";
+        });
+    }
+
+    /**
+     * Returns to the previous room. Obstacles already passed are not played again.
+     */
+    public void goBack() {
+        if (finished) {
+            return;
+        }
+        if (!canGoBack()) {
+            message = "Impossible de revenir en arrière.";
+            return;
+        }
+        Room previous = rooms.get(rooms.indexOf(player.getCurrentRoom()) - 1);
+        player.setCurrentRoom(previous);
+        message = "Vous revenez sur vos pas.";
+        talk();
     }
 
     public void challenge(String response) {
         if (finished) {
             return;
         }
-        if (pendingExit == null || pendingExit.getChallenge() == null) {
-            lastMessage = "Aucun défi n'est en cours.";
+        Challenge challenge = currentChallenge();
+        if (challenge == null) {
+            message = "Aucun défi n'est en cours.";
             return;
         }
-        Challenge challenge = pendingExit.getChallenge();
         if (challenge.checkAnswer(response)) {
-            Exit opened = pendingExit;
-            opened.open();
-            pendingExit = null;
-            enter(opened, "Bonne réponse. Le défi est résolu, le passage s'ouvre.");
+            Exit exit = player.getCurrentRoom().getExit();
+            if (exit.getRequiredItem() == null) {
+                exit.setLocked(false);
+            }
+            if (exit.isLocked()) {
+                message = "Bonne réponse ! L'énigme est résolue, mais la porte reste fermée.";
+            } else {
+                enterNextRoom("Bonne réponse ! La porte s'ouvre.");
+            }
             return;
         }
-        if (player.hasItem("amulette")) {
-            player.removeItem("amulette");
-            lastMessage = "Mauvaise réponse. L'amulette se brise et absorbe le piège. Vous ne perdez pas de vie.";
-            return;
-        }
-        player.loseLife();
-        if (player.getLives() == 0) {
-            finished = true;
-            won = false;
-            pendingExit = null;
-            lastMessage = "Mauvaise réponse. Vous n'avez plus de vie. Le raider est mort.";
-            return;
-        }
-        lastMessage = "Mauvaise réponse. Vous perdez une vie. Il vous en reste "
-                + player.getLives() + "." + keyHint();
+        hurt("Mauvaise réponse.");
     }
 
-    public void take(String itemName) {
+    public void take(String name) {
         if (finished) {
             return;
         }
         Room room = player.getCurrentRoom();
-        if (isBlind(room)) {
-            lastMessage = "Il fait trop sombre pour ramasser quoi que ce soit.";
-            return;
-        }
-        Item item = room.removeItem(itemName);
+        Item item = findItem(room.getItems(), name);
         if (item == null) {
-            lastMessage = "Il n'y a pas de " + itemName + " ici.";
-            return;
-        }
-        if (!item.isPortable()) {
-            room.addItem(item);
-            lastMessage = "Vous ne pouvez pas emporter " + item.getName() + ".";
+            message = "Il n'y a pas de " + name + " ici.";
             return;
         }
         if (!player.addItem(item)) {
-            room.addItem(item);
-            if (player.getItemNames().size() >= Player.MAX_ITEMS) {
-                lastMessage = "Votre sac est plein. Il vous faut libérer une place.";
-            } else {
-                lastMessage = "Votre sac est trop lourd pour " + item.getName() + ".";
-            }
+            message = "Votre sac est plein : vous ne pouvez plus rien prendre.";
             return;
         }
-        lastMessage = "Vous ramassez " + item.getName() + ".";
+        room.removeItem(item);
+        message = "Vous ramassez : " + name + ".";
     }
 
-    public void use(String itemName) {
+    /**
+     * Uses an item of the bag. An item that was useful leaves the bag.
+     */
+    public void use(String name) {
         if (finished) {
             return;
         }
-        if (!player.hasItem(itemName)) {
-            lastMessage = "Vous n'avez pas " + itemName + ".";
+        Item item = findItem(player.getInventory(), name);
+        if (item == null) {
+            message = "Vous n'avez pas : " + name + ".";
             return;
         }
         Room room = player.getCurrentRoom();
-        boolean guardAlreadyPacified = false;
-        for (Exit exit : room.getExits()) {
-            if (exit.pacifyWith(itemName)) {
-                if (room.getPersonnage() != null) {
-                    room.getPersonnage().stepAside();
-                }
-                lastMessage = "Vous brandissez " + itemName + ". Le gardien recule.";
-                return;
-            }
-            if (exit.isGuardItem(itemName) && !exit.isGuarded()) {
-                guardAlreadyPacified = true;
-            }
-        }
-        if (guardAlreadyPacified) {
-            lastMessage = "Le gardien s'est déjà écarté.";
+        Exit exit = room.getExit();
+        if (exit != null && exit.isGuarded() && exit.getGuardRequiredItem().getName().equals(name)) {
+            exit.setGuarded(false);
+            player.getInventory().remove(item);
+            message = "Vous frappez le gardien avec votre épée et réussissez à le vaincre. Il reconnaît sa défaite et vous laisse passer.";
             return;
         }
-        boolean matchedDoor = false;
-        for (Exit exit : room.getExits()) {
-            if (!exit.needsItem(itemName)) {
-                continue;
-            }
-            matchedDoor = true;
-            if (exit.unlockWith(itemName)) {
-                if (pendingExit == exit) {
-                    pendingExit = null;
-                }
-                if ("corde".equals(itemName)) {
-                    lastMessage = "Vous fixez la corde. La fosse peut être franchie.";
-                } else {
-                    lastMessage = "Vous utilisez " + itemName + ". La porte s'ouvre.";
-                }
-                return;
-            }
-        }
-        if (matchedDoor) {
-            lastMessage = "corde".equals(itemName)
-                    ? "La fosse est déjà franchie."
-                    : "Cette porte est déjà ouverte.";
+        if (TORCH.equals(name) && room.isDark()) {
+            room.setDark(false);
+            exit.unlockWith(name);
+            player.getInventory().remove(item);
+            message = "Vous fixez la torche au mur. La salle s'éclaire. " + room.getDescription();
             return;
         }
-        if ("torche".equals(itemName)) {
-            if (room.isDark() && !room.isIlluminated()) {
-                room.illuminate();
-                lastMessage = "Vous allumez la torche. La salle s'éclaire.";
+        if (exit != null && !exit.isGuarded() && exit.unlockWith(name)) {
+            player.getInventory().remove(item);
+            if (ROPE.equals(name)) {
+                message = "Vous fixez la corde au-dessus de la fosse. Le passage est sûr.";
             } else {
-                lastMessage = "Vous levez la torche. Il y a déjà assez de lumière.";
+                message = "La clé tourne et reste coincée dans la serrure. " + (currentChallenge() == null
+                        ? "La porte s'ouvre."
+                        : "La porte attend encore la réponse à l'énigme.");
             }
             return;
         }
-        if ("amulette".equals(itemName)) {
-            lastMessage = "Vous serrez l'amulette. Elle peut absorber un piège, une seule fois.";
-            return;
-        }
-        if ("pièces d'or".equals(itemName)) {
-            Item dropped = player.removeItem(itemName);
-            room.addItem(dropped);
-            lastMessage = "Vous reposez les pièces d'or pour libérer une place.";
-            return;
-        }
-        lastMessage = "Vous ne pouvez pas utiliser " + itemName + " ici.";
+        message = switch (name) {
+            case COINS -> "Ces pièces brillent, mais elles ne servent à rien ici.";
+            case TORCH -> "Il y a déjà assez de lumière.";
+            default -> "Vous ne pouvez pas utiliser cet objet ici : " + name + ".";
+        };
     }
 
+    /**
+     * The character of the room speaks, as a new line of the message, and puts
+     * down the item he offers. This happens each time the player walks in.
+     */
     public void talk() {
-        if (finished) {
-            return;
-        }
-        if (isBlind(player.getCurrentRoom())) {
-            lastMessage = "Il fait trop sombre pour distinguer un interlocuteur.";
-            return;
-        }
-        Personnage personnage = player.getCurrentRoom().getPersonnage();
-        if (personnage == null) {
-            lastMessage = "Il n'y a personne à qui parler.";
-            return;
-        }
-        String dialogue = personnage.talk();
-        Item gift = personnage.offerGift();
-        if (gift == null) {
-            lastMessage = dialogue;
-            return;
-        }
-        if (!player.addItem(gift)) {
-            lastMessage = dialogue + " Votre sac est plein : vous ne pouvez pas prendre " + gift.getName() + ".";
-            return;
-        }
-        personnage.markGiftGiven();
-        lastMessage = dialogue + " Il vous donne " + gift.getName() + ".";
-    }
-
-    public void lookAround() {
-        if (finished) {
-            return;
-        }
         Room room = player.getCurrentRoom();
-        if (isBlind(room)) {
-            lastMessage = "Vous observez les lieux, mais l'obscurité reste trop épaisse. Il vous faut une torche.";
+        Personnage personnage = room.getPersonnage();
+        if (finished || personnage == null || room.isDark()) {
             return;
         }
-        StringBuilder text = new StringBuilder("Vous observez les lieux. ");
-        text.append(room.getDescription());
-        if (room.getItemNames().isEmpty()) {
-            text.append(" Il n'y a rien à ramasser.");
-        } else {
-            text.append(" Au sol : ").append(String.join(", ", room.getItemNames())).append(".");
+        String speech = personnage.getName() + " : « " + personnage.talk() + " »";
+        message = message.isEmpty() ? speech : message + "\n" + speech;
+        Item gift = personnage.offerGift();
+        if (gift != null) {
+            room.getItems().add(gift);
         }
-        if (room.getPersonnage() != null) {
-            text.append(" Présent : ").append(room.getPersonnage().getName()).append(".");
-        }
-        if (!room.getExitNames().isEmpty()) {
-            text.append(" Sorties : ").append(String.join(", ", room.getExitNames())).append(".");
-        }
-        if (room.getInscription() != null) {
-            text.append(" En examinant les murs, vous découvrez une inscription : ")
-                    .append(room.getInscription());
-        }
-        lastMessage = text.toString();
     }
 
     public void showInventory() {
         if (finished) {
             return;
         }
-        int free = Player.MAX_ITEMS - player.getItemNames().size();
-        if (player.getItemNames().isEmpty()) {
-            lastMessage = "Votre sac est vide. Places restantes : " + free
-                    + ". Vies restantes : " + player.getLives() + ".";
-            return;
-        }
-        lastMessage = "Votre sac contient : " + String.join(", ", player.getItemNames())
-                + ". Places restantes : " + free
-                + ". Vies restantes : " + player.getLives() + ".";
+        int size = player.getInventory().size();
+        message = (size == 0 ? "Votre sac est vide. " : "")
+                + "Places restantes : " + (Player.MAX_ITEMS - size) + " sur " + Player.MAX_ITEMS + ".";
+    }
+
+    /**
+     * @return the current state of the game, ready to be displayed
+     */
+    public RoomView look() {
+        Room room = player.getCurrentRoom();
+        Personnage personnage = room.getPersonnage();
+        Challenge challenge = currentChallenge();
+        return new RoomView(
+                room.getName(),
+                room.isDark()
+                        ? "L'obscurité est totale. Vous ne voyez ni les murs, ni le sol."
+                        : room.getDescription(),
+                room.getImagePath(),
+                room.isDark(),
+                !finished && room.getExit() != null,
+                !finished && canGoBack(),
+                namesOf(room.getItems()),
+                personnage == null ? null : personnage.getName(),
+                message,
+                namesOf(player.getInventory()),
+                Player.MAX_ITEMS,
+                player.getLives(),
+                challenge == null ? null : challenge.getQuestion(),
+                finished,
+                won
+        );
+    }
+
+    public List<Room> getRooms() {
+        return List.copyOf(rooms);
     }
 
     public boolean isFinished() {
@@ -325,137 +244,168 @@ public class Game {
         return won;
     }
 
-    private void enter(Exit exit, String message) {
-        player.setCurrentRoom(exit.getDestination());
-        if (player.getCurrentRoom().isGoal()) {
+    /**
+     * @param before what happened just before, first line of the message
+     */
+    private void enterNextRoom(String before) {
+        Exit exit = player.getCurrentRoom().getExit();
+        Room next = exit.getDestination();
+        player.setCurrentRoom(next);
+        if (findItem(next.getItems(), TREASURE) != null) {
             finished = true;
             won = true;
-            lastMessage = "Vous avez trouvé le trésor. Vous avez gagné.";
+            message = join(before, "Vous avez trouvé le trésor. Vous avez gagné !");
             return;
         }
-        lastMessage = message;
+        if (next.isDark() && !exit.isLocked() && next.getExit().isLocked()) {
+            // The ceiling falls behind the player: nobody goes back through a locked exit.
+            exit.setLocked(true);
+            before = join(before, "Le plafond s'effondre derrière vous : impossible de revenir.");
+        }
+        message = join(before, danger(next.getExit()));
+        talk();
     }
 
-    private void strike() {
+    private static String join(String first, String second) {
+        return first.isEmpty() || second.isEmpty() ? first + second : first + " " + second;
+    }
+
+    /** The obstacle of the room. The player has to find out how to pass it. */
+    private String danger(Exit exit) {
+        if (exit.isGuarded()) {
+            return "Un gardien momifié vous barre la route.";
+        }
+        if (!exit.isLocked()) {
+            return "";
+        }
+        if (exit.getChallenge() != null) {
+            return "La porte est fermée par une énigme. Chaque erreur coûte une vie.";
+        }
+        return ROPE.equals(exit.getRequiredItem().getName())
+                ? "Une fosse barre le passage."
+                : "Il fait noir.";
+    }
+
+    private boolean canGoBack() {
+        int index = rooms.indexOf(player.getCurrentRoom());
+        return index > 0 && !rooms.get(index - 1).getExit().isLocked();
+    }
+
+    /** A failure: the player loses a life and stays in the room. */
+    private void hurt(String cause) {
         player.loseLife();
         if (player.getLives() == 0) {
             finished = true;
-            won = false;
-            pendingExit = null;
-            lastMessage = "Le gardien vous frappe. Vous n'avez plus de vie. Le raider est mort.";
-            return;
+            message = cause + " C'était votre dernière vie.";
+        } else {
+            message = cause + " Vous perdez une vie. Il vous en reste " + player.getLives() + ".";
         }
-        lastMessage = "Le gardien vous frappe. Vous perdez une vie. Il vous en reste " + player.getLives() + ".";
     }
 
-    private String lockedMessage(Exit exit) {
-        String itemName = exit.getRequiredItemName();
-        if ("corde".equals(itemName)) {
-            return "Une fosse barre le passage. Utilisez la corde pour la franchir.";
+    /**
+     * @return the riddle the player can answer now, or null when there is
+     * none or when a guard still blocks the way
+     */
+    private Challenge currentChallenge() {
+        Exit exit = player.getCurrentRoom().getExit();
+        if (finished || exit == null || exit.isGuarded()) {
+            return null;
         }
-        if (itemName != null) {
-            return "La porte est verrouillée. Il faut une " + itemName + ".";
-        }
-        return "Le passage est fermé.";
+        Challenge challenge = exit.getChallenge();
+        return challenge == null || challenge.isSolved() ? null : challenge;
     }
 
-    private String keyHint() {
-        if (pendingExit == null) {
-            return "";
+    private static Item findItem(List<Item> items, String name) {
+        for (Item item : items) {
+            if (item.getName().equals(name)) {
+                return item;
+            }
         }
-        String name = pendingExit.getRequiredItemName();
-        if (name != null && player.hasItem(name)) {
-            return " Vous pouvez utiliser " + name + ".";
-        }
-        return "";
+        return null;
     }
 
-    private boolean isBlind(Room room) {
-        return room.isDark() && !room.isIlluminated() && !player.hasItem("torche");
+    private static List<String> namesOf(List<Item> items) {
+        List<String> names = new ArrayList<>();
+        for (Item item : items) {
+            names.add(item.getName());
+        }
+        return names;
     }
 
-    private Room createWorld() {
-        Item torch = new Item("torche", "Une torche encore utilisable.", true, 1);
-        Item key = new Item("clé rouillée", "Une clé rouillée, assez légère pour le sac.", true, 1);
-        Item coins = new Item("pièces d'or", "Quelques pièces. Elles n'ouvrent aucune porte.", true, 1);
-        Item rope = new Item("corde", "Une corde solide, de quoi franchir une fosse.", true, 1);
-        Item amulet = new Item("amulette", "Une amulette qui peut absorber un piège, une seule fois.", true, 1);
-        Item sword = new Item("épée", "Une épée courte.", true, 1);
-        Item treasure = new Item("trésor", "Un amas d'or, trop lourd pour être emporté.", false, 10);
-
-        Challenge riddle = new Challenge(
-                "Quel astre guide le raider dans la nuit de la pyramide ?",
-                "Le soleil",
-                List.of("La lune", "Le soleil", "La torche"));
+    private void createRooms() {
+        Item torch = new Item(TORCH);
+        Item rope = new Item(ROPE);
+        Item key = new Item(KEY);
+        Item sword = new Item(SWORD);
 
         Room entrance = new Room(
                 "Entrée",
-                "Vous êtes à l'entrée de la pyramide. Une torche est posée au sol. Une porte ouverte mène au nord.",
-                "images/entree.png",
+                "Vous êtes devant la porte de la pyramide. Une torche est tombée dans le sable.",
+                "images/porte_pyramide.jpg",
                 false);
         Room hall = new Room(
                 "Grand hall",
-                "Un grand hall poussiéreux. Au sud, l'entrée. À l'ouest, une pièce habitée. À l'est, une fosse ouvre sur un couloir.",
-                "images/hall.png",
+                "Un grand hall soutenu par des colonnes. Sur le mur, une inscription : "
+                        + "« Râ, maître du soleil, veille sur cette porte. »",
+                "images/grand_hall.jpg",
+                false);
+        Room pit = new Room(
+                "Salle de la fosse",
+                "Une fosse profonde coupe la salle en deux. La porte est de l'autre côté.",
+                "images/fosse.jpg",
                 false);
         Room hermitage = new Room(
                 "Ermitage",
-                "Une petite pièce éclairée par une lampe à huile. Un archéologue blessé est adossé au mur.",
-                "images/ermitage.png",
+                "Une petite pièce où brûle une lampe à huile. Un archéologue blessé est assis contre le mur.",
+                "images/ermitage.jpg",
                 false);
-        Room corridor = new Room(
-                "Couloir",
-                "Un couloir de la pyramide. La porte de l'est mène au trésor : un gardien momifié en garde l'accès.",
-                "images/couloir.png",
+        Room gallery = new Room(
+                "Galerie sombre",
+                "Une longue galerie étroite. Observez les inscriptions sur le mur, elles peuvent vous etre utile ",
+                "images/galerie.jpg",
+                true);
+        Room guardRoom = new Room(
+                "Salle du gardien",
+                "La dernière porte avant le trésor. Une serrure rouillée, et une énigme gravée dans la pierre.",
+                "images/gardien.jpg",
                 false);
         Room treasury = new Room(
                 "Salle du trésor",
-                "La salle du trésor. Un amas d'or emplit la pièce. Il est trop lourd pour être emporté.",
-                "images/tresor.png",
-                true);
+                "Une énorme quantité d'or emplit la salle.",
+                "images/tresor.jpg",
+                false);
 
-        corridor.setDark(true);
-        hall.setInscription("« Râ, le soleil, éclaire celui qui ose. »");
-        corridor.setInscription("« Le soleil répond lorsque la clé manque. »");
+        entrance.setExit(new Exit(hall));
+        hall.setExit(new Exit(pit, null, null, new Challenge(
+                "Quel dieu égyptien est le maître du soleil ?",
+                "Râ")));
+        pit.setExit(new Exit(hermitage, rope, null, null));
+        hermitage.setExit(new Exit(gallery));
+        gallery.setExit(new Exit(guardRoom, torch, null, null));
+        guardRoom.setExit(new Exit(treasury, key, sword, new Challenge(
+                "Le matin il marche à quatre pattes, à midi sur deux, le soir sur trois. Qui est-ce ? (5 lettres)",
+                "homme")));
 
-        entrance.addExit("nord", new Exit(hall));
-        hall.addExit("sud", new Exit(entrance));
-        hall.addExit("ouest", new Exit(hermitage));
-        hermitage.addExit("est", new Exit(hall));
-        hall.addExit("est", new Exit(corridor, rope, null, null));
-        corridor.addExit("ouest", new Exit(hall));
-        corridor.addExit("est", new Exit(treasury, key, sword, riddle));
-        treasury.addExit("ouest", new Exit(corridor));
-
-        entrance.addItem(torch);
-        hall.addItem(key);
-        hall.addItem(coins);
-        hermitage.addItem(rope);
-        hermitage.addItem(amulet);
-        treasury.addItem(treasure);
+        // The torch, the sword and the key are all needed to win, and fill the bag.
+        // The coins are a trap: they take one of the three places.
+        entrance.getItems().add(torch);
+        hall.getItems().add(rope);
+        hall.getItems().add(new Item(COINS));
+        hermitage.getItems().add(key);
+        treasury.getItems().add(new Item(TREASURE));
 
         hermitage.setPersonnage(new Personnage(
                 "Archéologue blessé",
-                "Un archéologue blessé, adossé au mur.",
                 List.of(
-                        "Je suis blessé. Prenez cette épée : le gardien momifié recule devant elle. "
-                                + "La porte du trésor s'ouvre avec la clé rouillée, ou si vous répondez que c'est le soleil.",
-                        "Souvenez-vous : le soleil."),
+                        "Prenez mon épée : sans elle, vous ne pouvez pas battre le gardien. Cette clé aussi ouvre la "
+                                + "dernière porte. "),
                 sword));
-        corridor.setPersonnage(new Personnage(
+        guardRoom.setPersonnage(new Personnage(
                 "Gardien momifié",
-                "Un gardien momifié bloque la porte de l'est.",
                 List.of(
-                        "Je garde le trésor. Je ne cède pas le passage. La clé rouillée ouvre la porte, "
-                                + "sinon répondez à l'énigme. Chaque erreur vous coûte une vie.",
-                        "La clé, ou la bonne réponse. Rien d'autre."),
+                        "Ce trésor est sous ma garde. Quiconque voudra s'en emparer devra d'abord me vaincre !"),
                 null));
 
-        rooms.add(entrance);
-        rooms.add(hall);
-        rooms.add(hermitage);
-        rooms.add(corridor);
-        rooms.add(treasury);
-        return entrance;
+        rooms.addAll(List.of(entrance, hall, pit, hermitage, gallery, guardRoom, treasury));
     }
 }
